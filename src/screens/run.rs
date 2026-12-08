@@ -15,7 +15,7 @@ use crate::ui::{Align, Painter, Rect, TextStyle, Vec2, Weight};
 const GPU_BUDGET: web_time::Duration = web_time::Duration::from_millis(14);
 
 enum Stage {
-    Gpu(GpuTest),
+    Gpu(Box<GpuTest>),
     CpuSingle {
         gpu: GpuResult,
         test: CpuTest,
@@ -37,7 +37,7 @@ impl Run {
     pub fn new(device: &wgpu::Device, surface_format: wgpu::TextureFormat, length: Length) -> Self {
         Self {
             length,
-            stage: Stage::Gpu(GpuTest::new(device, surface_format, length)),
+            stage: Stage::Gpu(Box::new(GpuTest::new(device, surface_format, length))),
         }
     }
 

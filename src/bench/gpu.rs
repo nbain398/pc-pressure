@@ -62,6 +62,10 @@ struct Pending {
     submitted: Instant,
     measured: bool,
     /// Lets the desktop wait for this frame; the browser can't, so it is `None` there.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "the browser never waits")
+    )]
     index: Option<wgpu::SubmissionIndex>,
 }
 
