@@ -43,6 +43,8 @@ pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    /// The sRGB format every frame is drawn in.
+    view_format: wgpu::TextureFormat,
 }
 
 impl Gpu {
@@ -74,14 +76,17 @@ impl Gpu {
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or(InitError::UnsupportedSurface)?;
-        // Prefer an sRGB format so colours look the same on every backend.
-        if let Some(srgb) = surface
+        // Always draw through an sRGB view so colours match on every backend. Browsers only
+        // offer plain formats for the canvas, so there the sRGB view is added on top.
+        let view_format = config.format.add_srgb_suffix();
+        if surface
             .get_capabilities(&adapter)
             .formats
-            .into_iter()
-            .find(|format| format.remove_srgb_suffix() != *format)
+            .contains(&view_format)
         {
-            config.format = srgb;
+            config.format = view_format;
+        } else if view_format != config.format {
+            config.view_formats.push(view_format);
         }
         surface.configure(&device, &config);
 
@@ -92,6 +97,7 @@ impl Gpu {
             device,
             queue,
             config,
+            view_format,
         })
     }
 
@@ -130,9 +136,10 @@ impl Gpu {
             | wgpu::CurrentSurfaceTexture::Validation => return,
         };
 
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.view_format),
+            ..Default::default()
+        });
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
