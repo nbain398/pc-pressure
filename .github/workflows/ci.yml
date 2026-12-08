@@ -22,8 +22,10 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo clippy --lib --target wasm32-unknown-unknown -- -D warnings
+      - name: Lint (desktop)
+        run: ./scripts/lint.sh --all-targets
+      - name: Lint (web)
+        run: ./scripts/lint.sh --lib --target wasm32-unknown-unknown
       - run: cargo test
 
   windows:

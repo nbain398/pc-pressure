@@ -96,8 +96,14 @@ pub fn draw_at(p: &mut Painter, t: f32) {
     // The burst: a flash and a shock ring racing outward.
     let flash = 1.0 - ease_out(progress(t, BURST, BURST + 0.7));
     if t >= BURST && flash > 0.0 {
-        let screen = p.screen();
-        p.glow(screen, accent.alpha(0.35 * flash), 0.0, 1.0);
+        // A bright bloom from the core, over a faint wash across the whole screen.
+        p.glow(p.screen(), accent.alpha(0.08 * flash), 0.0, 1.0);
+        p.glow_circle(
+            center,
+            30.0,
+            palette::accent_hot().alpha(0.9 * flash),
+            700.0 * flash,
+        );
         let ring = ease_out(progress(t, BURST, BURST + 1.0));
         let ring_radius = 30.0 + 760.0 * ring;
         p.ring(
