@@ -161,11 +161,13 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        let pixels = buffer
-            .slice(..)
-            .get_mapped_range()
-            .map(|view| view.to_vec())
-            .unwrap_or_default();
+        let pixels = match buffer.slice(..).get_mapped_range() {
+            Ok(view) => view.to_vec(),
+            Err(e) => {
+                log::error!("Could not read back {name}: {e}");
+                Vec::new()
+            }
+        };
         Shot {
             name: name.to_string(),
             pixels,

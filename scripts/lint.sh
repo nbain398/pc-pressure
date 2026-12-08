@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 log=$(mktemp)
-if cargo clippy "$@" --message-format=short -- -D warnings 2> "$log"; then
+if CARGO_TERM_COLOR=never cargo clippy "$@" --message-format=short -- -D warnings 2> "$log"; then
   exit 0
 fi
 cat "$log" >&2
