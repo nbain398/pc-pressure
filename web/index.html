@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PC Pressure</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #010203; color: #d8dde3; }
+      body { font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+      #unsupported { display: none; max-width: 32rem; margin: 20vh auto; padding: 0 1rem; }
+    </style>
+  </head>
+  <body>
+    <div id="unsupported">
+      <h1>This browser can't run the benchmark</h1>
+      <p>The web version needs WebGPU, which current versions of Chrome and Edge support.
+         Update your browser, or use the download version instead.</p>
+    </div>
+    <script type="module">
+      if (!navigator.gpu) {
+        document.getElementById("unsupported").style.display = "block";
+      } else {
+        const { default: init } = await import("./pkg/pc_pressure.js");
+        await init();
+      }
+    </script>
+  </body>
+</html>
