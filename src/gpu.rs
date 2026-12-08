@@ -1,18 +1,10 @@
-//! Owns the GPU connection and the window surface, and presents frames.
+//! Owns the GPU connection and the window surface, and hands out frames to draw into.
 
 use std::fmt;
 use std::sync::Arc;
 
 use winit::event_loop::OwnedDisplayHandle;
 use winit::window::Window;
-
-/// Near-black backdrop drawn behind everything else.
-const BACKGROUND: wgpu::Color = wgpu::Color {
-    r: 0.004,
-    g: 0.006,
-    b: 0.008,
-    a: 1.0,
-};
 
 /// Why the GPU could not be set up.
 #[derive(Debug)]
@@ -36,12 +28,19 @@ impl fmt::Display for InitError {
 
 impl std::error::Error for InitError {}
 
+/// A window image being drawn this frame.
+pub struct Frame {
+    texture: wgpu::SurfaceTexture,
+    pub view: wgpu::TextureView,
+}
+
 pub struct Gpu {
     window: Arc<Window>,
     instance: wgpu::Instance,
     surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub adapter_info: wgpu::AdapterInfo,
     config: wgpu::SurfaceConfiguration,
     /// The sRGB format every frame is drawn in.
     view_format: wgpu::TextureFormat,
@@ -64,7 +63,8 @@ impl Gpu {
             })
             .await
             .map_err(InitError::Adapter)?;
-        log::info!("Using {:?}", adapter.get_info());
+        let adapter_info = adapter.get_info();
+        log::info!("Using {adapter_info:?}");
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor::default())
@@ -76,6 +76,7 @@ impl Gpu {
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or(InitError::UnsupportedSurface)?;
+        config.present_mode = wgpu::PresentMode::AutoVsync;
         // Always draw through an sRGB view so colours match on every backend. Browsers only
         // offer plain formats for the canvas, so there the sRGB view is added on top.
         let view_format = config.format.add_srgb_suffix();
@@ -96,6 +97,7 @@ impl Gpu {
             surface,
             device,
             queue,
+            adapter_info,
             config,
             view_format,
         })
@@ -103,6 +105,14 @@ impl Gpu {
 
     pub fn window(&self) -> &Window {
         &self.window
+    }
+
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.view_format
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -115,51 +125,51 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
     }
 
-    pub fn render(&mut self) {
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+    /// Turns waiting for the display's refresh on or off. The GPU test turns it off so a
+    /// slow refresh never holds the GPU back.
+    pub fn set_vsync(&mut self, on: bool) {
+        let mode = if on {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
+    /// Gets the next window image to draw into, or `None` if this frame should be skipped.
+    pub fn begin_frame(&mut self) -> Option<Frame> {
+        let texture = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(texture) => texture,
+            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
                 // Draw this frame, then match the surface's new properties for the next one.
                 self.surface.configure(&self.device, &self.config);
-                frame
+                texture
             }
             wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
-                return;
+                return None;
             }
             wgpu::CurrentSurfaceTexture::Lost => {
                 self.recreate_surface();
-                return;
+                return None;
             }
             wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => return,
+            | wgpu::CurrentSurfaceTexture::Validation => return None,
         };
-
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+        let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.view_format),
             ..Default::default()
         });
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("background"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(BACKGROUND),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
+        Some(Frame { texture, view })
+    }
 
-        self.queue.submit([encoder.finish()]);
+    pub fn present(&self, frame: Frame) {
         self.window.pre_present_notify();
-        self.queue.present(frame);
+        self.queue.present(frame.texture);
     }
 
     fn recreate_surface(&mut self) {
